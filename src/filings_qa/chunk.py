@@ -3,6 +3,8 @@
 Strategies are kept side by side so the eval set can decide between them:
 
 - fixed_size: sliding window over the whole filing, ignores structure (baseline)
+- section_aware: same windows, but restarted at every Item so no chunk mixes
+  two sections (e.g. the end of Risk Factors with the start of Properties)
 
 All chunk offsets are character positions in the filing's document text, i.e.
 the parsed sections joined by blank lines (see `document_text`). That gives one
@@ -79,11 +81,11 @@ def _section_at(spans: Sequence[SectionSpan], offset: int) -> Section:
     return spans[0].section
 
 
-def _window_end(text: str, start: int, size: int) -> int:
+def _window_end(text: str, start: int, size: int, limit: int) -> int:
     """End of a window starting at `start`, pulled back to a line break or space
     in its last 20% so words and (ideally) lines aren't cut in half."""
-    end = min(start + size, len(text))
-    if end == len(text):
+    end = min(start + size, limit)
+    if end == limit:
         return end
     floor = start + int(size * 0.8)
     for sep in ("\n", " "):
@@ -100,7 +102,7 @@ def _windows(text: str, start: int, end: int, size: int, overlap: int) -> list[t
     windows = []
     pos = start
     while pos < end:
-        stop = min(_window_end(text, pos, size), end)
+        stop = _window_end(text, pos, size, end)
         windows.append((pos, stop))
         if stop >= end:
             break
@@ -132,4 +134,20 @@ def fixed_size(
         chunks.append(
             Chunk(text[start:end], meta, section.key, section.title, None, start, end, "fixed")
         )
+    return chunks
+
+
+def section_aware(
+    sections: Sequence[Section], meta: FilingMeta, size: int = 1500, overlap: int = 200
+) -> list[Chunk]:
+    text, spans = document_text(sections)
+    chunks = []
+    for span in spans:
+        sec = span.section
+        for start, end in _windows(text, span.start, span.end, size, overlap):
+            start, end = _strip_span(text, start, end)
+            if start < end:
+                chunks.append(
+                    Chunk(text[start:end], meta, sec.key, sec.title, None, start, end, "section")
+                )
     return chunks

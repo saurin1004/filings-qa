@@ -1,6 +1,6 @@
 import pytest
 
-from filings_qa.chunk import FilingMeta, document_text, fixed_size
+from filings_qa.chunk import FilingMeta, document_text, fixed_size, section_aware
 from filings_qa.parse import Section
 
 META = FilingMeta("AAPL", "10-K", "2025-09-27", "0000320193-25-000079")
@@ -61,3 +61,34 @@ def test_citation_and_id():
 def test_size_must_exceed_overlap():
     with pytest.raises(ValueError):
         fixed_size(SECTIONS, META, size=100, overlap=100)
+
+
+def test_section_aware_never_crosses_sections():
+    text, spans = document_text(SECTIONS)
+    chunks = section_aware(SECTIONS, META, size=300, overlap=50)
+    for chunk in chunks:
+        span = next(s for s in spans if s.section.key == chunk.section_key)
+        assert span.start <= chunk.start and chunk.end <= span.end
+        assert text[chunk.start : chunk.end] == chunk.text
+        assert len(chunk.text) <= 300
+    assert not any("phones." in c.text and "Demand" in c.text for c in chunks)
+
+
+def test_section_aware_keeps_short_sections_whole():
+    chunks = section_aware(SECTIONS, META, size=300, overlap=50)
+    cover = [c for c in chunks if c.section_key == "Cover"]
+    assert [c.text for c in cover] == ["Apple Inc. annual report cover page."]
+
+
+def test_section_aware_covers_each_section_to_its_end():
+    _, spans = document_text(SECTIONS)
+    chunks = section_aware(SECTIONS, META, size=300, overlap=50)
+    for span in spans:
+        own = [c for c in chunks if c.section_key == span.section.key]
+        assert own[0].start == span.start
+        assert own[-1].end == span.start + len(span.section.text.rstrip())
+
+
+def test_section_aware_skips_empty_sections():
+    sections = [*SECTIONS, Section("Item 6", "Reserved", "")]
+    assert all(c.section_key != "Item 6" for c in section_aware(sections, META))
