@@ -17,3 +17,10 @@ cp .env.example .env   # then fill in SEC_USER_AGENT
 ```bash
 .venv/bin/pytest
 ```
+
+## Download filings
+
+```bash
+.venv/bin/filings-qa download            # 10 default companies, 2 10-Ks + 4 10-Qs each
+.venv/bin/filings-qa download AAPL MSFT  # or pick tickers
+```
