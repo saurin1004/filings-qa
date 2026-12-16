@@ -53,3 +53,14 @@ Question types in the eval set:
 ## Non-goals
 
 - Investment advice. The system only reports what the filings say.
+
+## Parser notes (from testing on real filings)
+
+- Apple-style filings put each Item's full text under its heading, so every
+  section is labeled.
+- JPMorgan-style filings put short "refer to page N" stubs under each Item and
+  attach the full annual/quarterly report (MD&A, financial statements, notes)
+  without Item headings. In the 10-K that report sits after Item 15. In the 10-Q
+  it comes right after the table of contents and is labeled `Unlabeled`.
+  Item-level labels are too coarse for these filings, so the chunker also needs
+  to record the nearest sub-heading for citations.
