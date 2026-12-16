@@ -9,6 +9,7 @@ def test_download_defaults():
 
 def test_download_requires_user_agent(monkeypatch, tmp_path, capsys):
     monkeypatch.chdir(tmp_path)  # no .env here
+    monkeypatch.setattr("filings_qa.cli.load_dotenv", lambda *a, **k: None)
     monkeypatch.delenv("SEC_USER_AGENT", raising=False)
     assert main(["download", "AAPL"]) == 1
     assert "SEC_USER_AGENT" in capsys.readouterr().err

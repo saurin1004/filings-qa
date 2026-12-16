@@ -5,7 +5,7 @@ import os
 import sys
 from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import find_dotenv, load_dotenv
 
 from filings_qa.edgar import EdgarClient
 
@@ -44,7 +44,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    load_dotenv()
+    # Look for .env from the working directory, not from this module's location.
+    load_dotenv(find_dotenv(usecwd=True))
     args = build_parser().parse_args(argv)
     return args.func(args)
 
