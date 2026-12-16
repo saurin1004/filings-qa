@@ -4,7 +4,7 @@ import httpx
 import pytest
 import respx
 
-from filings_qa.edgar import SUBMISSIONS_URL, TICKERS_URL, EdgarClient
+from filings_qa.edgar import SUBMISSIONS_PAGE_URL, SUBMISSIONS_URL, TICKERS_URL, EdgarClient
 
 UA = "Test User test@example.com"
 
@@ -78,6 +78,11 @@ def test_list_filings_respects_limit(client):
     assert len(client.list_filings("AAPL", "10-K", limit=1)) == 1
 
 
+def test_zero_limit_returns_nothing_without_requests(client):
+    # respx is not active here, so any HTTP call would fail the test.
+    assert client.list_filings("AAPL", "10-Q", limit=0) == []
+
+
 @respx.mock
 def test_download_writes_file_and_metadata_then_uses_cache(client, tmp_path):
     respx.get(TICKERS_URL).respond(json=TICKERS)
@@ -99,3 +104,44 @@ def test_http_errors_are_raised(client):
     respx.get(TICKERS_URL).respond(status_code=403)
     with pytest.raises(httpx.HTTPStatusError):
         client.cik_for("AAPL")
+
+
+def _page(forms, prefix):
+    n = len(forms)
+    return {
+        "form": forms,
+        "accessionNumber": [f"{prefix}-{i}" for i in range(n)],
+        "filingDate": ["2025-01-01"] * n,
+        "reportDate": ["2024-12-31"] * n,
+        "primaryDocument": ["doc.htm"] * n,
+    }
+
+
+@respx.mock
+def test_older_filings_are_read_from_extra_pages_only_when_needed(client):
+    # Like JPM: the recent list is all prospectus supplements plus one 10-K.
+    respx.get(TICKERS_URL).respond(json=TICKERS)
+    respx.get(SUBMISSIONS_URL.format(cik=320193)).respond(
+        json={
+            "filings": {
+                "recent": _page(["424B2", "10-K", "424B2"], "recent"),
+                "files": [{"name": "p1.json"}, {"name": "p2.json"}],
+            }
+        }
+    )
+    page1 = respx.get(SUBMISSIONS_PAGE_URL.format(name="p1.json")).respond(
+        json=_page(["424B2", "10-K"], "p1")
+    )
+    page2 = respx.get(SUBMISSIONS_PAGE_URL.format(name="p2.json")).respond(
+        json=_page(["10-K"], "p2")
+    )
+
+    assert [f.accession for f in client.list_filings("AAPL", "10-K", limit=1)] == ["recent-1"]
+    assert page1.call_count == 0
+
+    assert [f.accession for f in client.list_filings("AAPL", "10-K", limit=2)] == [
+        "recent-1",
+        "p1-1",
+    ]
+    assert page1.call_count == 1
+    assert page2.call_count == 0

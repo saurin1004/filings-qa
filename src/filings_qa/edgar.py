@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -16,6 +17,7 @@ import httpx
 
 TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
+SUBMISSIONS_PAGE_URL = "https://data.sec.gov/submissions/{name}"
 ARCHIVE_URL = "https://www.sec.gov/Archives/edgar/data/{cik}/{accession}/{document}"
 
 
@@ -81,26 +83,41 @@ class EdgarClient:
 
     def list_filings(self, ticker: str, form: str, limit: int) -> list[Filing]:
         """Most recent `limit` filings of one form type, newest first."""
+        if limit <= 0:
+            return []
         cik = self.cik_for(ticker)
-        recent = self._get(SUBMISSIONS_URL.format(cik=cik)).json()["filings"]["recent"]
         filings = []
-        for i, f in enumerate(recent["form"]):
-            if f != form:  # skips amendments like 10-K/A on purpose
-                continue
-            filings.append(
-                Filing(
-                    ticker=ticker.upper(),
-                    cik=cik,
-                    form=f,
-                    accession=recent["accessionNumber"][i],
-                    filing_date=recent["filingDate"][i],
-                    report_date=recent["reportDate"][i],
-                    primary_document=recent["primaryDocument"][i],
+        for page in self._submission_pages(cik):
+            for i, f in enumerate(page["form"]):
+                if f != form:  # skips amendments like 10-K/A on purpose
+                    continue
+                filings.append(
+                    Filing(
+                        ticker=ticker.upper(),
+                        cik=cik,
+                        form=f,
+                        accession=page["accessionNumber"][i],
+                        filing_date=page["filingDate"][i],
+                        report_date=page["reportDate"][i],
+                        primary_document=page["primaryDocument"][i],
+                    )
                 )
-            )
-            if len(filings) == limit:
-                break
+                if len(filings) == limit:
+                    return filings
         return filings
+
+    def _submission_pages(self, cik: int) -> Iterator[dict]:
+        """Yield filing-history pages, newest first.
+
+        The main submissions file only covers about the last year. Big
+        issuers (JPM files ~2,000 prospectus supplements a month) push their
+        older 10-Ks into the extra pages listed under filings.files, which are
+        fetched only if needed.
+        """
+        data = self._get(SUBMISSIONS_URL.format(cik=cik)).json()
+        yield data["filings"]["recent"]
+        for extra in data["filings"].get("files", []):
+            yield self._get(SUBMISSIONS_PAGE_URL.format(name=extra["name"])).json()
 
     def download(self, filing: Filing) -> Path:
         """Save the filing's primary document plus a metadata sidecar. Cached."""
