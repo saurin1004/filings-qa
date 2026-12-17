@@ -16,6 +16,8 @@ from typing import Protocol
 import numpy as np
 
 DEFAULT_MODEL = "BAAI/bge-small-en-v1.5"
+# fastembed's default cache is the system temp dir, which macOS clears.
+MODEL_CACHE = Path("data/models")
 
 
 class Embedder(Protocol):
@@ -29,12 +31,14 @@ class Embedder(Protocol):
 class FastEmbedder:
     """Local ONNX embeddings via fastembed (no GPU or PyTorch needed)."""
 
-    def __init__(self, name: str = DEFAULT_MODEL, batch_size: int = 32) -> None:
+    def __init__(
+        self, name: str = DEFAULT_MODEL, batch_size: int = 32, cache_dir: Path = MODEL_CACHE
+    ) -> None:
         from fastembed import TextEmbedding  # imported lazily: loads the model
 
         self.name = name
         self.batch_size = batch_size
-        self._model = TextEmbedding(name)
+        self._model = TextEmbedding(name, cache_dir=str(cache_dir))
 
     def embed_passages(self, texts: Sequence[str]) -> np.ndarray:
         vectors = self._model.passage_embed(list(texts), batch_size=self.batch_size)
