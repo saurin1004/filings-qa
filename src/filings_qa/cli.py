@@ -8,9 +8,11 @@ from pathlib import Path
 from dotenv import find_dotenv, load_dotenv
 
 from filings_qa.edgar import EdgarClient
+from filings_qa.evalset import load_questions, validate
 
 DEFAULT_TICKERS = ["AAPL", "MSFT", "JPM", "TSLA", "JNJ", "XOM", "AMZN", "NVDA", "PFE", "WMT"]
 RAW_DIR = Path("data/raw")
+QUESTIONS = Path("eval/questions.jsonl")
 
 
 def cmd_download(args: argparse.Namespace) -> int:
@@ -29,6 +31,20 @@ def cmd_download(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_check_evalset(args: argparse.Namespace) -> int:
+    questions = load_questions(args.questions)
+    problems = validate(questions, args.raw)
+    for problem in problems:
+        print(problem)
+    by_type: dict[str, int] = {}
+    for q in questions:
+        by_type[q.type] = by_type.get(q.type, 0) + 1
+    verified = sum(q.verified for q in questions)
+    counts = ", ".join(f"{n} {t}" for t, n in sorted(by_type.items()))
+    print(f"{len(questions)} questions ({counts}); {verified} verified; {len(problems)} problems")
+    return 1 if problems else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="filings-qa")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -39,6 +55,11 @@ def build_parser() -> argparse.ArgumentParser:
     dl.add_argument("--quarterly", type=int, default=4, help="number of 10-Qs per company")
     dl.add_argument("--out", type=Path, default=RAW_DIR)
     dl.set_defaults(func=cmd_download)
+
+    ev = sub.add_parser("check-evalset", help="check eval questions against the filings")
+    ev.add_argument("--questions", type=Path, default=QUESTIONS)
+    ev.add_argument("--raw", type=Path, default=RAW_DIR)
+    ev.set_defaults(func=cmd_check_evalset)
 
     return parser
 
